@@ -1,6 +1,6 @@
 # Accord Connect Python quick start
 
-A small, working example of calling the [Accord Connect](https://www.bcpsoftware.com) REST API from Python. It reads product groups from your Accord instance and shows each of the main query features in turn: choosing fields, sorting, counting, filtering and paging.
+A small, working example of calling the [Accord Connect](https://www.bcpsoftware.com) REST API from Python. It reads product groups from your Accord instance and shows each of the main query features in turn: choosing fields, sorting, counting, filtering, paging and resource chaining.
 
 `quickstart.py` is read-only: nothing in Accord is changed. A separate script, `write_examples.py`, shows creating and updating records, for use on a test system only.
 
