@@ -4,6 +4,8 @@ A small, working example of calling the [Accord Connect](https://www.bcpsoftware
 
 `quickstart.py` is read-only: nothing in Accord is changed. A separate script, `write_examples.py`, shows creating and updating records, for use on a test system only.
 
+There's also a [JavaScript version](https://github.com/BCPSoftware/accord-connect-javascript-quickstart).
+
 ## Before you start
 
 - Python 3.9 or later
@@ -64,7 +66,7 @@ If something's wrong, it stops and prints the API's own error message, with a hi
 | Sort | `GET /productGroups?sort=-description` |
 | Count without returning records | `GET /productGroups?countOnly=true` |
 | Filter on a value | `GET /productGroups?productGroupDepartment=A2` |
-| Filter with an operator | `GET /productGroups?description[begins]Other` |
+| Filter with an operator | `GET /productGroups?description%5Bbegins%5DOther` (that's `description[begins]Other`, encoded) |
 | Page with offset | `GET /productGroups?offset=5&limit=5` |
 | Page through everything with nextID | `GET /productGroups?limit=50`, then `&nextID=…` until no `_nextID` comes back |
 | Chain resources | `GET /productGroups/1/products?fields=productGroup,productCode,descriptionLine1` |
@@ -122,7 +124,7 @@ with AccordConnectClient(base_url, username, password) as client:
     client.put("productGroups/QS01", {"productGroups": [{"productGroup": "QS01", "description": "New name"}]})
 ```
 
-Why `build_filter`: filters with an operator, such as `descriptionLine1[begins]Old` or `recommendedRRP>10`, must have no `=` after the operator. Python's `params=` always adds one, and the API reads it as part of the value, so the request succeeds but returns the wrong records. `build_filter` writes the filter correctly and encodes the value. The client also sends spaces as `%20` rather than `+`, because the API doesn't read `+` as a space.
+Why `build_filter`: filters with an operator, such as `descriptionLine1[begins]Old` or `recommendedRRP>10`, must have no `=` after the operator. Python's `params=` always adds one, and the API reads it as part of the value, so the request succeeds but returns the wrong records. `build_filter` writes the filter correctly and percent-encodes the operator and the value: the web server in front of the API rejects a raw `[`, `]`, `<` or `>` with a 400. The client also sends spaces as `%20` rather than `+`, because the API doesn't read `+` as a space.
 
 Errors raise `AccordConnectError`, which carries the HTTP status, the API's error objects (`errors`) and their messages (`messages`).
 

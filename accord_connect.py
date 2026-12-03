@@ -9,6 +9,10 @@ It handles the parts that catch people out:
   requests' params= always adds "=", which the API reads as part of the value,
   so filters are built as text here and plain parameters (limit, fields, sort,
   nextID...) go through params= as normal.
+- The operator is percent-encoded too: the web server in front of the API
+  rejects a raw [, ], < or > in the URL with a 400. requests encodes these for
+  you, but other HTTP libraries don't. The API decodes the query string before
+  reading it, so description%5Bbegins%5DOld works.
 - Spaces must be sent as %20. The API doesn't read "+" as a space, so the usual
   urlencode() output ("Other+Tins") matches nothing. _encode() uses %20.
 - Errors come back as {"errors": [{"errorType": ..., "errorMsg": ...}]}, or for
@@ -22,6 +26,7 @@ It handles the parts that catch people out:
 
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import Any, Iterator
 from urllib.parse import quote, urlencode
 
@@ -37,11 +42,11 @@ def build_filter(field: str, operator: str, value: Any) -> str:
     Build one filter, such as descriptionLine1[begins]Old or recommendedRRP>10.
 
     operator is "=", "<>", ">", "<", ">=", "<=" or a bracket operator such as
-    "[begins]", "[contains]" or "[matches]". The value is percent-encoded, so it
-    can contain spaces. It can't contain "&": the API decodes the query string
+    "[begins]", "[contains]" or "[matches]". The operator and value are
+    percent-encoded, so the value can contain spaces. It can't contain "&": the API decodes the query string
     before it splits it.
     """
-    return f"{field}{operator}{quote(str(value), safe='')}"
+    return f"{field}{quote(operator, safe='')}{quote(str(value), safe='')}"
 
 
 def _encode(params: dict[str, Any] | None) -> str:
@@ -61,8 +66,7 @@ class AccordConnectError(Exception):
     def __init__(self, response: requests.Response):
         self.status_code = response.status_code
         self.errors = _errors(response)
-        self.messages = [_describe(e) for e in self.errors] or [
-            response.text.strip() or response.reason or "No details returned"]
+        self.messages = [_describe(e) for e in self.errors] or [_fallback_message(response)]
         message = f"HTTP {self.status_code}: " + "; ".join(self.messages)
         hint = _hint(self.status_code, self.messages)
         if hint:
@@ -93,6 +97,18 @@ def _errors(response: requests.Response) -> list[dict[str, Any]]:
     return errors
 
 
+def _fallback_message(response: requests.Response) -> str:
+    """Without Accord's errors, use a short body as it is, but not a web server's HTML or debug page."""
+    body = response.text.strip()
+    if body and len(body) <= 200 and not body.startswith(("<", "{")):
+        return body
+    try:
+        standard = HTTPStatus(response.status_code).phrase
+    except ValueError:
+        standard = ""
+    return response.reason or standard or body[:200] or "No details returned"
+
+
 def _describe(error: dict[str, Any]) -> str:
     message = error.get("errorMsg", "") or "(no message)"
     if error.get("errorType") in ("Warning", "Question"):
@@ -101,6 +117,8 @@ def _describe(error: dict[str, Any]) -> str:
 
 
 def _hint(status_code: int, messages: list[str]) -> str:
+    if status_code == 400:
+        return "a parameter has a value of the wrong type, or the URL has a raw [, ], < or >. Build filters with build_filter()."
     if status_code == 401:
         return "check API_USERNAME and API_PASSWORD in your .env file."
     if status_code == 404:
