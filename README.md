@@ -8,7 +8,7 @@ Everything it does is read-only. Nothing in Accord is changed.
 
 - Python 3.9 or later
 - Your Accord Connect API address and credentials, from BCP
-- A licence for the Product Groups API (`GET v1/productGroups`)
+- A licence for the Product Groups API (`GET v1/productGroups`). The script tells you if it's missing
 
 ## Set up
 
