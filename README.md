@@ -9,6 +9,7 @@ Everything it does is read-only. Nothing in Accord is changed.
 - Python 3.9 or later
 - Your Accord Connect API address and credentials, from BCP
 - A licence for the Product Groups API (`GET v1/productGroups`). The script tells you if it's missing
+- Optional: a licence for the Products API (`GET v1/products`), for the resource chaining example. Without it, that example is skipped
 
 ## Set up
 
@@ -32,6 +33,7 @@ Edit `.env` and fill in your details:
 | `API_PASSWORD` | Your Accord Connect API password |
 | `EXAMPLE_DEPARTMENT` | A product group department to filter on |
 | `EXAMPLE_DESCRIPTION_FILTER` | The start of a product group description to filter on |
+| `EXAMPLE_PRODUCT_GROUP` | Optional. A product group with products in it, for the chaining example. Leave it out to use the first group returned |
 
 `.env` holds your password, so it's excluded from git. Never commit it.
 
@@ -65,6 +67,9 @@ If something's wrong, it stops and prints the API's own error message, with a hi
 | Filter with an operator | `GET /productGroups?description[begins]Other` |
 | Page with offset | `GET /productGroups?offset=5&limit=5` |
 | Page through everything with nextID | `GET /productGroups?limit=50`, then `&nextID=…` until no `_nextID` comes back |
+| Chain resources | `GET /productGroups/1/products?fields=productGroup,productCode,descriptionLine1` |
+
+On a chained request, `limit`, `offset` and `nextID` page the first resource (the product groups), not the products nested inside them, and `countOnly` isn't allowed. A request that matches nothing returns `{"_count": 0}` with no array, so read results with `data.get("productGroups", [])`.
 
 ## Use the client in your own code
 
