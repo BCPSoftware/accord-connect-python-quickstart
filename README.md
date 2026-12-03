@@ -95,6 +95,7 @@ Things to know when writing:
 - Wrap the records in an array named after the resource: `{"productGroups": [{...}]}`. A bare object is rejected.
 - A PUT needs the record's key in the body, such as `"productGroup": "QS01"`, as well as in the URL.
 - Errors for a record come back inside that record, with the field they apply to. `AccordConnectError` collects them.
+- A bulk request (several records in one POST, or `PUT /productGroups/bulk`) isn't all-or-nothing. If any record fails, the response is a 422, but the records that succeeded are still saved. Check `created` or `updated` on each record in the response body before you retry anything.
 - `includeWarnings` isn't a preview. If Accord has no warnings or questions, the change is made straight away. If it has some, nothing is changed and `AccordConnectError.only_warnings` is true; send the request again without `includeWarnings` to go ahead.
 
 ## Use the client in your own code
