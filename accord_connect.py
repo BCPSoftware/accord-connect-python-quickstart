@@ -9,6 +9,8 @@ It handles the parts that catch people out:
   requests' params= always adds "=", which the API reads as part of the value,
   so filters are built as text here and plain parameters (limit, fields, sort,
   nextID...) go through params= as normal.
+- Spaces must be sent as %20. The API doesn't read "+" as a space, so the usual
+  urlencode() output ("Other+Tins") matches nothing. _encode() uses %20.
 - Errors come back as {"errors": [{"errorType": ..., "errorMsg": ...}]}, or for
   POST and PUT inside each record, for example
   {"productGroups": [{"created": false, "errors": [...]}]}. AccordConnectError
@@ -40,6 +42,11 @@ def build_filter(field: str, operator: str, value: Any) -> str:
     before it splits it.
     """
     return f"{field}{operator}{quote(str(value), safe='')}"
+
+
+def _encode(params: dict[str, Any] | None) -> str:
+    """Encode plain parameters, with spaces as %20 rather than +."""
+    return urlencode(params or {}, quote_via=quote, safe=",")
 
 
 class AccordConnectError(Exception):
@@ -130,7 +137,7 @@ class AccordConnectClient:
                  [build_filter("description", "[begins]", "Fresh")]
         """
         url = f"{self.base_url}/{resource.lstrip('/')}"
-        query = "&".join([*(filters or []), urlencode(params or {})]).strip("&")
+        query = "&".join([*(filters or []), _encode(params)]).strip("&")
         if query:
             url += f"?{query}"
 
@@ -169,7 +176,7 @@ class AccordConnectClient:
               params: dict[str, Any] | None) -> dict[str, Any]:
         url = f"{self.base_url}/{resource.lstrip('/')}"
         if params:
-            url += f"?{urlencode(params)}"
+            url += f"?{_encode(params)}"
         response = self.session.request(method, url, json=body, timeout=self.timeout)
         if not response.ok:
             raise AccordConnectError(response)

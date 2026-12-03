@@ -122,7 +122,7 @@ with AccordConnectClient(base_url, username, password) as client:
     client.put("productGroups/QS01", {"productGroups": [{"productGroup": "QS01", "description": "New name"}]})
 ```
 
-Why `build_filter`: filters with an operator, such as `descriptionLine1[begins]Old` or `recommendedRRP>10`, must have no `=` after the operator. Python's `params=` always adds one, and the API reads it as part of the value, so the request succeeds but returns the wrong records. `build_filter` writes the filter correctly and encodes the value.
+Why `build_filter`: filters with an operator, such as `descriptionLine1[begins]Old` or `recommendedRRP>10`, must have no `=` after the operator. Python's `params=` always adds one, and the API reads it as part of the value, so the request succeeds but returns the wrong records. `build_filter` writes the filter correctly and encodes the value. The client also sends spaces as `%20` rather than `+`, because the API doesn't read `+` as a space.
 
 Errors raise `AccordConnectError`, which carries the HTTP status, the API's error objects (`errors`) and their messages (`messages`).
 
