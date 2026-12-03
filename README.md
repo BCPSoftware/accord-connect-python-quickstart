@@ -2,7 +2,7 @@
 
 A small, working example of calling the [Accord Connect](https://www.bcpsoftware.com) REST API from Python. It reads product groups from your Accord instance and shows each of the main query features in turn: choosing fields, sorting, counting, filtering and paging.
 
-Everything it does is read-only. Nothing in Accord is changed.
+`quickstart.py` is read-only: nothing in Accord is changed. A separate script, `write_examples.py`, shows creating and updating records, for use on a test system only.
 
 ## Before you start
 
@@ -71,6 +71,32 @@ If something's wrong, it stops and prints the API's own error message, with a hi
 
 On a chained request, `limit`, `offset` and `nextID` page the first resource (the product groups), not the products nested inside them, and `countOnly` isn't allowed. A request that matches nothing returns `{"_count": 0}` with no array, so read results with `data.get("productGroups", [])`.
 
+## Create and update records
+
+`write_examples.py` **changes data**, so run it against a test system, never a live one. It does nothing unless you add `--yes`:
+
+```bash
+python write_examples.py --yes
+```
+
+The first time it runs it creates product group `QS01` (set `EXAMPLE_WRITE_GROUP` to use another code, up to 4 characters). Each run after that updates its description. Product groups can't be deleted through the API, so the group stays in Accord.
+
+It needs licences for POST and PUT on the Product Groups API.
+
+| Example | Request |
+| --- | --- |
+| Create a record, with warnings checked first | `POST /productGroups` with `"includeWarnings": true` |
+| Update a record | `PUT /productGroups/QS01`: returns 204 with no body |
+| Update and get the record back | `PUT /productGroups/QS01` with `"response": "get"` |
+| A rejected update | `PUT` with a description over 20 characters: a 422 naming the field |
+
+Things to know when writing:
+
+- Wrap the records in an array named after the resource: `{"productGroups": [{...}]}`. A bare object is rejected.
+- A PUT needs the record's key in the body, such as `"productGroup": "QS01"`, as well as in the URL.
+- Errors for a record come back inside that record, with the field they apply to. `AccordConnectError` collects them.
+- `includeWarnings` isn't a preview. If Accord has no warnings or questions, the change is made straight away. If it has some, nothing is changed and `AccordConnectError.only_warnings` is true; send the request again without `includeWarnings` to go ahead.
+
 ## Use the client in your own code
 
 `accord_connect.py` is a small client you can copy into your own project:
@@ -88,11 +114,16 @@ with AccordConnectClient(base_url, username, password) as client:
     # Every record, following _nextID
     for product in client.get_all("products", page_size=500):
         ...
+
+    # Create and update: records go in an array named after the resource
+    client.post("productGroups", {"productGroups": [{"productGroup": "QS01", "description": "Test",
+                                                     "productGroupDepartment": "1", "productManager": 1}]})
+    client.put("productGroups/QS01", {"productGroups": [{"productGroup": "QS01", "description": "New name"}]})
 ```
 
 Why `build_filter`: filters with an operator, such as `descriptionLine1[begins]Old` or `recommendedRRP>10`, must have no `=` after the operator. Python's `params=` always adds one, and the API reads it as part of the value, so the request succeeds but returns the wrong records. `build_filter` writes the filter correctly and encodes the value.
 
-Errors raise `AccordConnectError`, which carries the HTTP status and the API's messages.
+Errors raise `AccordConnectError`, which carries the HTTP status, the API's error objects (`errors`) and their messages (`messages`).
 
 ## Find out more
 

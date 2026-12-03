@@ -9,8 +9,13 @@ It handles the parts that catch people out:
   requests' params= always adds "=", which the API reads as part of the value,
   so filters are built as text here and plain parameters (limit, fields, sort,
   nextID...) go through params= as normal.
-- Errors come back as {"errors": [{"errorType": ..., "errorMsg": ...}]}, which
-  AccordConnectError turns into a readable message.
+- Errors come back as {"errors": [{"errorType": ..., "errorMsg": ...}]}, or for
+  POST and PUT inside each record, for example
+  {"productGroups": [{"created": false, "errors": [...]}]}. AccordConnectError
+  collects both into a readable message.
+- POST and PUT bodies wrap the records in an array named after the resource,
+  for example {"productGroups": [{"productGroup": "QS01", ...}]}, and a PUT
+  needs the record's key in the body as well as in the URL.
 """
 
 from __future__ import annotations
@@ -38,11 +43,19 @@ def build_filter(field: str, operator: str, value: Any) -> str:
 
 
 class AccordConnectError(Exception):
-    """An error response from the API, with the API's own messages."""
+    """
+    An error response from the API, with the API's own messages.
+
+    errors: every error object returned, top-level or inside a record, each with
+            errorType (Error, Warning, Question or System) and errorMsg
+    messages: the errorMsg of each, prefixed with the field when there is one
+    """
 
     def __init__(self, response: requests.Response):
         self.status_code = response.status_code
-        self.messages = _error_messages(response)
+        self.errors = _errors(response)
+        self.messages = [_describe(e) for e in self.errors] or [
+            response.text.strip() or response.reason or "No details returned"]
         message = f"HTTP {self.status_code}: " + "; ".join(self.messages)
         hint = _hint(self.status_code, self.messages)
         if hint:
@@ -50,13 +63,34 @@ class AccordConnectError(Exception):
         super().__init__(message)
 
 
-def _error_messages(response: requests.Response) -> list[str]:
+    @property
+    def only_warnings(self) -> bool:
+        """True when every error is a Warning or Question, from a request sent with includeWarnings."""
+        return bool(self.errors) and all(e.get("errorType") in ("Warning", "Question") for e in self.errors)
+
+
+def _errors(response: requests.Response) -> list[dict[str, Any]]:
+    """Collect the top-level errors and the errors inside each record."""
     try:
-        errors = response.json().get("errors", [])
-        messages = [e.get("errorMsg", "") for e in errors if e.get("errorMsg")]
-    except (ValueError, AttributeError):
-        messages = []
-    return messages or [response.text.strip() or response.reason or "No details returned"]
+        body = response.json()
+    except ValueError:
+        return []
+    if not isinstance(body, dict):
+        return []
+    errors = [e for e in body.get("errors", []) if isinstance(e, dict)]
+    for key, records in body.items():
+        if key != "errors" and isinstance(records, list):
+            for record in records:
+                if isinstance(record, dict):
+                    errors += [e for e in record.get("errors", []) if isinstance(e, dict)]
+    return errors
+
+
+def _describe(error: dict[str, Any]) -> str:
+    message = error.get("errorMsg", "") or "(no message)"
+    if error.get("errorType") in ("Warning", "Question"):
+        message = f"{error['errorType']}: {message}"
+    return f"{error['errorField']}: {message}" if error.get("errorField") else message
 
 
 def _hint(status_code: int, messages: list[str]) -> str:
@@ -104,6 +138,42 @@ class AccordConnectClient:
         if not response.ok:
             raise AccordConnectError(response)
         return response.json()
+
+    def post(self, resource: str, body: dict[str, Any], params: dict[str, Any] | None = None) -> dict[str, Any]:
+        """
+        POST (create) records and return the parsed JSON, for example
+        {"productGroups": [{"id": "QS01", "created": true, ...}]}.
+
+        body: the records wrapped in an array named after the resource, for example
+              {"productGroups": [{"productGroup": "QS01", "description": "Test"}]}
+        """
+        return self._send("POST", resource, body, params)
+
+    def put(self, resource: str, body: dict[str, Any], params: dict[str, Any] | None = None) -> dict[str, Any]:
+        """
+        PUT (update) records. A single-record PUT returns 204 with no body, so
+        this returns {}, unless the body asks for "response": "get".
+
+        resource: the record's path, such as "productGroups/QS01", or
+                  "productGroups/bulk" to update several records
+        body: as for post(). Include the record's key, such as productGroup.
+        """
+        return self._send("PUT", resource, body, params)
+
+    def delete(self, resource: str, body: dict[str, Any] | None = None,
+               params: dict[str, Any] | None = None) -> dict[str, Any]:
+        """DELETE a record, such as "customers/C001". Not every resource allows it."""
+        return self._send("DELETE", resource, body, params)
+
+    def _send(self, method: str, resource: str, body: dict[str, Any] | None,
+              params: dict[str, Any] | None) -> dict[str, Any]:
+        url = f"{self.base_url}/{resource.lstrip('/')}"
+        if params:
+            url += f"?{urlencode(params)}"
+        response = self.session.request(method, url, json=body, timeout=self.timeout)
+        if not response.ok:
+            raise AccordConnectError(response)
+        return response.json() if response.content else {}
 
     def get_all(self, resource: str, page_size: int = 100, params: dict[str, Any] | None = None,
                 filters: list[str] | None = None) -> Iterator[dict[str, Any]]:
